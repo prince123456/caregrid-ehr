@@ -1,0 +1,462 @@
+// CareGrid EHR — Phase 1 (Foundation) data model.
+//
+// Tenancy: every tenant-owned row carries organization_id (and facility_id where it applies).
+// Isolation is enforced by PostgreSQL Row-Level Security (see migrations/*_rls), not only by the app.
+// The API connects as `caregrid_app` (NOBYPASSRLS) and sets app.* settings per transaction.
+//
+// Clinical records are never hard-deleted: they carry deleted_at, have a *_history table fed by a
+// trigger, and DELETE is blocked by trigger and by grants.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Tenancy ─────────────────────────────
+
+enum PlanTier {
+  ESSENTIALS
+  PROFESSIONAL
+  ENTERPRISE
+}
+
+enum RecordStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+model Organization {
+  id         String       @id @default(uuid()) @db.Uuid
+  name       String
+  taxId      String       @map("tax_id")
+  baaOnFile  Boolean      @default(false) @map("baa_on_file")
+  baaSignedAt DateTime?   @map("baa_signed_at") @db.Timestamptz(3)
+  planTier   PlanTier     @default(ESSENTIALS) @map("plan_tier")
+  status     RecordStatus @default(ACTIVE)
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt  DateTime?    @map("deleted_at") @db.Timestamptz(3)
+
+  facilities      Facility[]
+  departments     Department[]
+  roleAssignments RoleAssignment[]
+  patients        Patient[]
+
+  @@map("organizations")
+}
+
+enum FacilityType {
+  HOSPITAL
+  CLINIC
+  URGENT_CARE
+  LAB
+  VIRTUAL_CLINIC
+}
+
+model Facility {
+  id                 String       @id @default(uuid()) @db.Uuid
+  organizationId     String       @map("organization_id") @db.Uuid
+  name               String
+  type               FacilityType
+  npi                String?      @db.VarChar(10) // Type-2 (organizational) NPI
+  taxIdOverride      String?      @map("tax_id_override")
+  cliaNumber         String?      @map("clia_number") @db.VarChar(10)
+  placeOfServiceCode String       @map("place_of_service_code") @db.VarChar(2)
+  addressLine1       String?      @map("address_line1")
+  city               String?
+  state              String       @db.Char(2) // drives licensure and state-law rule tables
+  postalCode         String?      @map("postal_code")
+  timeZone           String       @map("time_zone")
+  /// Staff idle timeout override in minutes (spec §6: 15 by default, configurable per facility).
+  idleTimeoutMinutes Int?         @map("idle_timeout_minutes")
+  status             RecordStatus @default(ACTIVE)
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt          DateTime?    @map("deleted_at") @db.Timestamptz(3)
+
+  organization    Organization     @relation(fields: [organizationId], references: [id])
+  departments     Department[]
+  roleAssignments RoleAssignment[]
+
+  @@unique([organizationId, id]) // target for composite FKs that pin facility rows to the same tenant
+  @@index([organizationId])
+  @@map("facilities")
+}
+
+model Department {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  facilityId     String    @map("facility_id") @db.Uuid
+  name           String
+  specialty      String?
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  facility     Facility     @relation(fields: [organizationId, facilityId], references: [organizationId, id])
+
+  @@index([organizationId, facilityId])
+  @@map("departments")
+}
+
+// ───────────────────────────── Identity & access ─────────────────────────────
+
+enum UserKind {
+  STAFF
+  PATIENT
+  PROXY
+  INTERPRETER
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum Role {
+  SUPER_ADMIN
+  ORG_ADMIN
+  FACILITY_ADMIN
+  PHYSICIAN
+  NURSE_PRACTITIONER
+  PHYSICIAN_ASSISTANT
+  REGISTERED_NURSE
+  MEDICAL_ASSISTANT
+  FRONT_DESK
+  SCHEDULER
+  BILLING_SPECIALIST
+  MEDICAL_CODER
+  LAB_TECH
+  PHARMACIST
+  BEHAVIORAL_HEALTH_CLINICIAN
+  COMPLIANCE_OFFICER
+  PATIENT
+  PROXY
+  INTERPRETER
+}
+
+/// A global identity. One person = one User, even if they work for several organizations.
+model User {
+  id               String     @id @default(uuid()) @db.Uuid
+  email            String     @unique // stored lower-cased
+  displayName      String     @map("display_name")
+  kind             UserKind   @default(STAFF)
+  status           UserStatus @default(ACTIVE)
+  isPlatformAdmin  Boolean    @default(false) @map("is_platform_admin")
+  passwordHash     String?    @map("password_hash")
+  oidcIssuer       String?    @map("oidc_issuer")
+  oidcSubject      String?    @map("oidc_subject")
+  failedLoginCount Int        @default(0) @map("failed_login_count")
+  lockedUntil      DateTime?  @map("locked_until") @db.Timestamptz(3)
+  lastLoginAt      DateTime?  @map("last_login_at") @db.Timestamptz(3)
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  roleAssignments RoleAssignment[]
+  mfaFactors      MfaFactor[]
+  recoveryCodes   MfaRecoveryCode[]
+  sessions        Session[]
+  loginChallenges LoginChallenge[]
+
+  @@unique([oidcIssuer, oidcSubject])
+  @@map("users")
+}
+
+/// Grants a role to a user within an organization, optionally narrowed to one facility.
+/// facility_id NULL means the role applies at every facility of the organization.
+model RoleAssignment {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  facilityId     String?   @map("facility_id") @db.Uuid
+  role           Role
+  grantedById    String?   @map("granted_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  user         User         @relation(fields: [userId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id])
+  facility     Facility?    @relation(fields: [organizationId, facilityId], references: [organizationId, id])
+
+  @@index([userId, organizationId])
+  @@index([organizationId, facilityId])
+  @@map("role_assignments")
+}
+
+enum MfaFactorType {
+  TOTP
+  WEBAUTHN
+}
+
+model MfaFactor {
+  id              String        @id @default(uuid()) @db.Uuid
+  userId          String        @map("user_id") @db.Uuid
+  type            MfaFactorType
+  label           String
+  /// TOTP secret, envelope-encrypted (FieldCipher, context "user:<id>:totp").
+  secretEnc       String?       @map("secret_enc")
+  lastUsedCounter BigInt?       @map("last_used_counter")
+  confirmedAt     DateTime?     @map("confirmed_at") @db.Timestamptz(3)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  disabledAt      DateTime?     @map("disabled_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("mfa_factors")
+}
+
+model MfaRecoveryCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @map("code_hash")
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("mfa_recovery_codes")
+}
+
+enum ChallengePurpose {
+  MFA_VERIFY
+  MFA_ENROLL
+}
+
+/// Short-lived state between "password OK" and "MFA OK" (or first-time MFA enrolment).
+model LoginChallenge {
+  id         String           @id @default(uuid()) @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  purpose    ChallengePurpose
+  tokenHash  String    @unique @map("token_hash")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("login_challenges")
+}
+
+enum AuthMethod {
+  LOCAL_PASSWORD_TOTP
+  LOCAL_PASSWORD_RECOVERY_CODE
+  OIDC
+}
+
+/// Server-side session record: enables idle timeout, device list and revocation.
+model Session {
+  id                 String     @id @default(uuid()) @db.Uuid
+  userId             String     @map("user_id") @db.Uuid
+  authMethod         AuthMethod @map("auth_method")
+  mfaVerifiedAt      DateTime?  @map("mfa_verified_at") @db.Timestamptz(3)
+  ipAddress          String?    @map("ip_address")
+  userAgent          String?    @map("user_agent")
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt         DateTime   @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  idleTimeoutSeconds Int        @map("idle_timeout_seconds")
+  expiresAt          DateTime   @map("expires_at") @db.Timestamptz(3)
+  revokedAt          DateTime?  @map("revoked_at") @db.Timestamptz(3)
+  revokedReason      String?    @map("revoked_reason")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+// ───────────────────────────── Patients (minimal in Phase 1; extended in Phase 4) ─────────────────────────────
+
+enum SensitivityLabel {
+  PSYCHOTHERAPY_NOTE
+  SUD_PART2
+  HIV
+  GENETIC
+  REPRODUCTIVE_HEALTH
+  MINOR_CONFIDENTIAL
+  VIP_RESTRICTED
+}
+
+model Patient {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  mrn            String
+  givenName      String             @map("given_name")
+  familyName     String             @map("family_name")
+  birthDate      DateTime           @map("birth_date") @db.Date
+  labels         SensitivityLabel[] @default([])
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime?          @map("deleted_at") @db.Timestamptz(3)
+
+  organization       Organization       @relation(fields: [organizationId], references: [id])
+  careRelationships  CareRelationship[]
+  breakGlassEvents   BreakGlassEvent[]
+
+  @@unique([organizationId, mrn])
+  @@unique([organizationId, id])
+  @@map("patients")
+}
+
+enum CareRelationshipKind {
+  PANEL
+  ENCOUNTER
+  APPOINTMENT
+  REFERRAL
+  CARE_TEAM
+}
+
+/// "Care-team relationship" fact used by the ABAC policy. Later phases create these automatically
+/// from encounters, appointments and referrals.
+model CareRelationship {
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  facilityId     String               @map("facility_id") @db.Uuid
+  patientId      String               @map("patient_id") @db.Uuid
+  userId         String               @map("user_id") @db.Uuid
+  kind           CareRelationshipKind
+  startsAt       DateTime             @default(now()) @map("starts_at") @db.Timestamptz(3)
+  endsAt         DateTime?            @map("ends_at") @db.Timestamptz(3)
+  createdById    String?              @map("created_by_id") @db.Uuid
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [organizationId, patientId], references: [organizationId, id])
+
+  @@index([organizationId, patientId, userId])
+  @@map("care_relationships")
+}
+
+enum BreakGlassReason {
+  MEDICAL_EMERGENCY
+  PATIENT_UNCONSCIOUS
+  URGENT_CONTINUITY_OF_CARE
+  PUBLIC_HEALTH_EMERGENCY
+  OTHER
+}
+
+model BreakGlassEvent {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  facilityId     String?          @map("facility_id") @db.Uuid
+  patientId      String           @map("patient_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  reasonCode     BreakGlassReason @map("reason_code")
+  justification  String
+  startedAt      DateTime         @default(now()) @map("started_at") @db.Timestamptz(3)
+  expiresAt      DateTime         @map("expires_at") @db.Timestamptz(3)
+  endedAt        DateTime?        @map("ended_at") @db.Timestamptz(3)
+  reviewedAt     DateTime?        @map("reviewed_at") @db.Timestamptz(3)
+  reviewedById   String?          @map("reviewed_by_id") @db.Uuid
+  reviewOutcome  String?          @map("review_outcome")
+
+  patient Patient @relation(fields: [organizationId, patientId], references: [organizationId, id])
+
+  @@index([organizationId, patientId, userId])
+  @@map("break_glass_events")
+}
+
+enum ComplianceAlertKind {
+  BREAK_GLASS
+  VIP_ACCESS
+  BULK_ACCESS
+  OFF_HOURS_ACCESS
+  AUDIT_CHAIN_BROKEN
+}
+
+enum AlertSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model ComplianceAlert {
+  id               String              @id @default(uuid()) @db.Uuid
+  organizationId   String?             @map("organization_id") @db.Uuid
+  kind             ComplianceAlertKind
+  severity         AlertSeverity
+  userId           String?             @map("user_id") @db.Uuid
+  patientId        String?             @map("patient_id") @db.Uuid
+  breakGlassId     String?             @map("break_glass_id") @db.Uuid
+  /// Structured, PHI-free details (ids and codes only).
+  details          Json                @default("{}")
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  acknowledgedAt   DateTime?           @map("acknowledged_at") @db.Timestamptz(3)
+  acknowledgedById String?             @map("acknowledged_by_id") @db.Uuid
+
+  @@index([organizationId, createdAt])
+  @@map("compliance_alerts")
+}
+
+// ───────────────────────────── Audit ─────────────────────────────
+
+enum AuditAction {
+  READ
+  SEARCH
+  CREATE
+  UPDATE
+  DELETE
+  EXPORT
+  PRINT
+  DISCLOSE
+  LOGIN
+  LOGIN_FAILED
+  LOGOUT
+  MFA_ENROLL
+  MFA_VERIFY
+  MFA_FAILED
+  SESSION_REVOKE
+  ACCOUNT_LOCKED
+  ACCESS_DENIED
+  BREAK_GLASS
+  CONTEXT_SWITCH
+  ADMIN_CHANGE
+}
+
+enum AuditOutcome {
+  SUCCESS
+  DENIED
+  ERROR
+}
+
+/// Append-only, hash-chained audit trail (spec §6). UPDATE/DELETE/TRUNCATE are revoked and
+/// blocked by trigger; prev_hash/hash are computed by a database trigger, never by the app.
+/// Retention: >= 6 years (enforced by the retention job + legal-hold rules, never by DELETE here).
+model AuditEvent {
+  id             String       @id @default(uuid()) @db.Uuid
+  seq            BigInt       @unique @default(autoincrement())
+  occurredAt     DateTime     @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  organizationId String?      @map("organization_id") @db.Uuid
+  facilityId     String?      @map("facility_id") @db.Uuid
+  userId         String?      @map("user_id") @db.Uuid
+  actorRoles     String[]     @default([]) @map("actor_roles")
+  patientId      String?      @map("patient_id") @db.Uuid
+  resourceType   String?      @map("resource_type")
+  resourceId     String?      @map("resource_id")
+  action         AuditAction
+  outcome        AuditOutcome
+  reason         String?
+  ipAddress      String?      @map("ip_address")
+  userAgent      String?      @map("user_agent")
+  requestId      String?      @map("request_id")
+  /// e.g. BREAK_GLASS_ACCESS, FLAG_FOR_REVIEW, SENSITIVE_LABEL_ACCESS
+  flags          String[]     @default([])
+  /// PHI-free structured context (ids, codes, counts).
+  metadata       Json         @default("{}")
+  prevHash       String       @default("") @map("prev_hash") @db.Char(64)
+  hash           String       @default("") @db.Char(64)
+
+  @@index([organizationId, occurredAt])
+  @@index([organizationId, patientId, occurredAt])
+  @@index([organizationId, userId, occurredAt])
+  @@map("audit_events")
+}

@@ -1,0 +1,12 @@
+# Development-only placeholder credentials in compose/.env.example/tests are intentionally public.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documented dev-only placeholders"
+paths = [
+  '''docker-compose\.yml''',
+  '''apps/api/\.env\.example''',
+  '''infra/docker/keycloak/caregrid-realm\.json''',
+  '''apps/api/prisma/foundation-seed\.ts''',
+]
