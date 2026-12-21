@@ -32,16 +32,16 @@ enum RecordStatus {
 }
 
 model Organization {
-  id         String       @id @default(uuid()) @db.Uuid
-  name       String
-  taxId      String       @map("tax_id")
-  baaOnFile  Boolean      @default(false) @map("baa_on_file")
-  baaSignedAt DateTime?   @map("baa_signed_at") @db.Timestamptz(3)
-  planTier   PlanTier     @default(ESSENTIALS) @map("plan_tier")
-  status     RecordStatus @default(ACTIVE)
-  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt  DateTime?    @map("deleted_at") @db.Timestamptz(3)
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String
+  taxId       String       @map("tax_id")
+  baaOnFile   Boolean      @default(false) @map("baa_on_file")
+  baaSignedAt DateTime?    @map("baa_signed_at") @db.Timestamptz(3)
+  planTier    PlanTier     @default(ESSENTIALS) @map("plan_tier")
+  status      RecordStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt   DateTime?    @map("deleted_at") @db.Timestamptz(3)
 
   facilities      Facility[]
   departments     Department[]
@@ -236,11 +236,11 @@ model LoginChallenge {
   id         String           @id @default(uuid()) @db.Uuid
   userId     String           @map("user_id") @db.Uuid
   purpose    ChallengePurpose
-  tokenHash  String    @unique @map("token_hash")
-  attempts   Int       @default(0)
-  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
-  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  tokenHash  String           @unique @map("token_hash")
+  attempts   Int              @default(0)
+  expiresAt  DateTime         @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime?        @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id])
 
@@ -287,27 +287,51 @@ enum SensitivityLabel {
 }
 
 model Patient {
-  id             String             @id @default(uuid()) @db.Uuid
-  organizationId String             @map("organization_id") @db.Uuid
-  mrn            String
-  givenName      String             @map("given_name")
-  familyName     String             @map("family_name")
-  birthDate      DateTime           @map("birth_date") @db.Date
-  sex            String?            @db.VarChar(16)
-  preferredLanguage String          @default("en") @map("preferred_language") @db.VarChar(8)
-  state          String?            @db.Char(2)
-  labels         SensitivityLabel[] @default([])
-  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt      DateTime?          @map("deleted_at") @db.Timestamptz(3)
+  id                  String             @id @default(uuid()) @db.Uuid
+  organizationId      String             @map("organization_id") @db.Uuid
+  mrn                 String
+  givenName           String             @map("given_name")
+  familyName          String             @map("family_name")
+  birthDate           DateTime           @map("birth_date") @db.Date
+  sex                 String?            @db.VarChar(16)
+  preferredLanguage   String             @default("en") @map("preferred_language") @db.VarChar(8)
+  state               String?            @db.Char(2)
+  // Registration details (spec §6 patient demographics). PHI: tenant RLS + audited reads.
+  middleName          String?            @map("middle_name")
+  preferredName       String?            @map("preferred_name")
+  genderIdentity      String?            @map("gender_identity")
+  maritalStatus       String?            @map("marital_status")
+  race                String?
+  ethnicity           String?
+  phone               String?
+  email               String?
+  addressLine1        String?            @map("address_line1")
+  addressLine2        String?            @map("address_line2")
+  city                String?
+  postalCode          String?            @map("postal_code") @db.VarChar(10)
+  emergencyName       String?            @map("emergency_name")
+  emergencyRelation   String?            @map("emergency_relation")
+  emergencyPhone      String?            @map("emergency_phone")
+  insurancePayer      String?            @map("insurance_payer")
+  insuranceMemberId   String?            @map("insurance_member_id")
+  insuranceGroup      String?            @map("insurance_group")
+  insuranceSubscriber String?            @map("insurance_subscriber")
+  pharmacy            String?
+  registeredById      String?            @map("registered_by_id") @db.Uuid
+  labels              SensitivityLabel[] @default([])
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt           DateTime?          @map("deleted_at") @db.Timestamptz(3)
 
-  organization       Organization       @relation(fields: [organizationId], references: [id])
-  careRelationships  CareRelationship[]
-  breakGlassEvents   BreakGlassEvent[]
-  appointments       Appointment[]
-  encounters         Encounter[]
-  conditions         Condition[]
-  observations       Observation[]
+  organization      Organization        @relation(fields: [organizationId], references: [id])
+  careRelationships CareRelationship[]
+  breakGlassEvents  BreakGlassEvent[]
+  appointments      Appointment[]
+  encounters        Encounter[]
+  conditions        Condition[]
+  observations      Observation[]
+  allergies         PatientAllergy[]
+  medications       PatientMedication[]
 
   @@unique([organizationId, mrn])
   @@unique([organizationId, id])
@@ -486,19 +510,19 @@ enum VisitMode {
 }
 
 model Appointment {
-  id              String            @id @default(uuid()) @db.Uuid
-  organizationId  String            @map("organization_id") @db.Uuid
-  facilityId      String            @map("facility_id") @db.Uuid
-  patientId       String            @map("patient_id") @db.Uuid
-  providerUserId  String            @map("provider_user_id") @db.Uuid
-  startsAt        DateTime          @map("starts_at") @db.Timestamptz(3)
-  endsAt          DateTime          @map("ends_at") @db.Timestamptz(3)
-  mode            VisitMode
-  status          AppointmentStatus @default(BOOKED)
-  reason          String?
-  createdById     String?           @map("created_by_id") @db.Uuid
-  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id             String            @id @default(uuid()) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  facilityId     String            @map("facility_id") @db.Uuid
+  patientId      String            @map("patient_id") @db.Uuid
+  providerUserId String            @map("provider_user_id") @db.Uuid
+  startsAt       DateTime          @map("starts_at") @db.Timestamptz(3)
+  endsAt         DateTime          @map("ends_at") @db.Timestamptz(3)
+  mode           VisitMode
+  status         AppointmentStatus @default(BOOKED)
+  reason         String?
+  createdById    String?           @map("created_by_id") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   patient   Patient    @relation(fields: [organizationId, patientId], references: [organizationId, id])
   encounter Encounter?
@@ -515,24 +539,28 @@ enum EncounterStatus {
 }
 
 model Encounter {
-  id               String          @id @default(uuid()) @db.Uuid
-  organizationId   String          @map("organization_id") @db.Uuid
-  facilityId       String          @map("facility_id") @db.Uuid
-  patientId        String          @map("patient_id") @db.Uuid
-  providerUserId   String          @map("provider_user_id") @db.Uuid
-  appointmentId    String?         @unique @map("appointment_id") @db.Uuid
-  mode             VisitMode
-  status           EncounterStatus @default(OPEN)
-  startedAt        DateTime        @default(now()) @map("started_at") @db.Timestamptz(3)
-  endedAt          DateTime?       @map("ended_at") @db.Timestamptz(3)
+  id                   String          @id @default(uuid()) @db.Uuid
+  organizationId       String          @map("organization_id") @db.Uuid
+  facilityId           String          @map("facility_id") @db.Uuid
+  patientId            String          @map("patient_id") @db.Uuid
+  providerUserId       String          @map("provider_user_id") @db.Uuid
+  appointmentId        String?         @unique @map("appointment_id") @db.Uuid
+  mode                 VisitMode
+  status               EncounterStatus @default(OPEN)
+  startedAt            DateTime        @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt              DateTime?       @map("ended_at") @db.Timestamptz(3)
   /// Place of service: 02/10 for telehealth, facility POS otherwise.
-  placeOfService   String?         @map("place_of_service") @db.VarChar(2)
+  placeOfService       String?         @map("place_of_service") @db.VarChar(2)
   /// Billing modifier: 95 (video) or 93 (audio-only).
-  telehealthModifier String?       @map("telehealth_modifier") @db.VarChar(2)
-  patientLocationState String?     @map("patient_location_state") @db.Char(2)
-  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt        DateTime?       @map("deleted_at") @db.Timestamptz(3)
+  telehealthModifier   String?         @map("telehealth_modifier") @db.VarChar(2)
+  patientLocationState String?         @map("patient_location_state") @db.Char(2)
+  visitType            String          @default("FOLLOW_UP") @map("visit_type") @db.VarChar(20)
+  /// Rooming: vitals, chief complaint, meds and allergies reviewed by nursing staff.
+  roomedAt             DateTime?       @map("roomed_at") @db.Timestamptz(3)
+  roomedById           String?         @map("roomed_by_id") @db.Uuid
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt            DateTime?       @map("deleted_at") @db.Timestamptz(3)
 
   patient      Patient            @relation(fields: [organizationId, patientId], references: [organizationId, id])
   appointment  Appointment?       @relation(fields: [appointmentId], references: [id])
@@ -553,27 +581,31 @@ enum NoteStatus {
 
 /// SOAP note. Never edited after signing: corrections are addenda.
 model Note {
-  id              String     @id @default(uuid()) @db.Uuid
-  organizationId  String     @map("organization_id") @db.Uuid
-  encounterId     String     @map("encounter_id") @db.Uuid
-  patientId       String     @map("patient_id") @db.Uuid
-  authorUserId    String     @map("author_user_id") @db.Uuid
-  status          NoteStatus @default(DRAFT)
-  subjective      String     @default("")
-  objective       String     @default("")
-  assessment      String     @default("")
-  plan            String     @default("")
-  labels          SensitivityLabel[] @default([])
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  encounterId    String             @map("encounter_id") @db.Uuid
+  patientId      String             @map("patient_id") @db.Uuid
+  authorUserId   String             @map("author_user_id") @db.Uuid
+  status         NoteStatus         @default(DRAFT)
+  subjective     String             @default("")
+  objective      String             @default("")
+  assessment     String             @default("")
+  plan           String             @default("")
+  /// Structured sections (CC, HPI, ROS, history, exam, A&P...). S/O/A/P above are rendered from it,
+  /// so the content hash and FHIR DocumentReference cover every section.
+  sections       Json?
+  template       String?            @db.VarChar(40)
+  labels         SensitivityLabel[] @default([])
   /// AI provenance: the draft as generated, so "% edited by provider" can be measured.
-  aiDraft         Json?      @map("ai_draft")
-  aiModel         String?    @map("ai_model")
-  editedPercent   Int?       @map("edited_percent")
-  signedAt        DateTime?  @map("signed_at") @db.Timestamptz(3)
-  signedById      String?    @map("signed_by_id") @db.Uuid
-  contentHash     String?    @map("content_hash") @db.Char(64)
-  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
-  deletedAt       DateTime?  @map("deleted_at") @db.Timestamptz(3)
+  aiDraft        Json?              @map("ai_draft")
+  aiModel        String?            @map("ai_model")
+  editedPercent  Int?               @map("edited_percent")
+  signedAt       DateTime?          @map("signed_at") @db.Timestamptz(3)
+  signedById     String?            @map("signed_by_id") @db.Uuid
+  contentHash    String?            @map("content_hash") @db.Char(64)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime?          @map("deleted_at") @db.Timestamptz(3)
 
   encounter Encounter      @relation(fields: [organizationId, encounterId], references: [organizationId, id])
   addenda   NoteAddendum[]
@@ -618,19 +650,19 @@ model Condition {
 }
 
 model Observation {
-  id             String    @id @default(uuid()) @db.Uuid
-  organizationId String    @map("organization_id") @db.Uuid
-  patientId      String    @map("patient_id") @db.Uuid
-  encounterId    String?   @map("encounter_id") @db.Uuid
-  category       String    @default("vital-signs")
-  loinc          String    @db.VarChar(16)
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  patientId      String   @map("patient_id") @db.Uuid
+  encounterId    String?  @map("encounter_id") @db.Uuid
+  category       String   @default("vital-signs")
+  loinc          String   @db.VarChar(16)
   display        String
-  valueNumber    Float?    @map("value_number")
-  valueText      String?   @map("value_text")
+  valueNumber    Float?   @map("value_number")
+  valueText      String?  @map("value_text")
   unit           String?
-  effectiveAt    DateTime  @default(now()) @map("effective_at") @db.Timestamptz(3)
-  recordedById   String?   @map("recorded_by_id") @db.Uuid
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  effectiveAt    DateTime @default(now()) @map("effective_at") @db.Timestamptz(3)
+  recordedById   String?  @map("recorded_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   patient   Patient    @relation(fields: [organizationId, patientId], references: [organizationId, id])
   encounter Encounter? @relation(fields: [organizationId, encounterId], references: [organizationId, id])
@@ -646,22 +678,22 @@ enum TelehealthStatus {
 }
 
 model TelehealthSession {
-  id                 String           @id @default(uuid()) @db.Uuid
-  organizationId     String           @map("organization_id") @db.Uuid
-  encounterId        String           @unique @map("encounter_id") @db.Uuid
+  id                     String           @id @default(uuid()) @db.Uuid
+  organizationId         String           @map("organization_id") @db.Uuid
+  encounterId            String           @unique @map("encounter_id") @db.Uuid
   /// Opaque token in the patient's join link. Hash only; carries no PHI.
-  joinTokenHash      String           @unique @map("join_token_hash")
-  joinTokenExpiresAt DateTime         @map("join_token_expires_at") @db.Timestamptz(3)
-  status             TelehealthStatus @default(WAITING)
-  patientVerifiedAt  DateTime?        @map("patient_verified_at") @db.Timestamptz(3)
-  consentAt          DateTime?        @map("consent_at") @db.Timestamptz(3)
-  transcriptionConsentAt DateTime?    @map("transcription_consent_at") @db.Timestamptz(3)
-  admittedAt         DateTime?        @map("admitted_at") @db.Timestamptz(3)
-  endedAt            DateTime?        @map("ended_at") @db.Timestamptz(3)
-  audioOnly          Boolean          @default(false) @map("audio_only")
-  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  joinTokenHash          String           @unique @map("join_token_hash")
+  joinTokenExpiresAt     DateTime         @map("join_token_expires_at") @db.Timestamptz(3)
+  status                 TelehealthStatus @default(WAITING)
+  patientVerifiedAt      DateTime?        @map("patient_verified_at") @db.Timestamptz(3)
+  consentAt              DateTime?        @map("consent_at") @db.Timestamptz(3)
+  transcriptionConsentAt DateTime?        @map("transcription_consent_at") @db.Timestamptz(3)
+  admittedAt             DateTime?        @map("admitted_at") @db.Timestamptz(3)
+  endedAt                DateTime?        @map("ended_at") @db.Timestamptz(3)
+  audioOnly              Boolean          @default(false) @map("audio_only")
+  createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  encounter  Encounter              @relation(fields: [encounterId], references: [id])
+  encounter  Encounter           @relation(fields: [encounterId], references: [id])
   messages   ChatMessage[]
   transcript TranscriptSegment[]
 
@@ -724,18 +756,18 @@ model FeatureFlag {
 }
 
 model FeatureFlagOverride {
-  id        String    @id @default(uuid()) @db.Uuid
-  flagKey   String    @map("flag_key")
-  scope     FlagScope
+  id             String    @id @default(uuid()) @db.Uuid
+  flagKey        String    @map("flag_key")
+  scope          FlagScope
   /// org id, facility id, role name or user id depending on scope (null for PLATFORM)
-  scopeId   String?   @map("scope_id")
+  scopeId        String?   @map("scope_id")
   /// Organization the override belongs to, for RLS (null for platform/role overrides set by Super Admin).
-  organizationId String? @map("organization_id") @db.Uuid
-  enabled   Boolean
-  reason    String
-  changedById String  @map("changed_by_id") @db.Uuid
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  organizationId String?   @map("organization_id") @db.Uuid
+  enabled        Boolean
+  reason         String
+  changedById    String    @map("changed_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
 
   flag FeatureFlag @relation(fields: [flagKey], references: [key])
 
@@ -754,20 +786,20 @@ enum EcrStatus {
 }
 
 model EcrReport {
-  id               String    @id @default(uuid()) @db.Uuid
-  organizationId   String    @map("organization_id") @db.Uuid
-  patientId        String    @map("patient_id") @db.Uuid
-  encounterId      String    @map("encounter_id") @db.Uuid
-  triggerCode      String    @map("trigger_code")
-  triggerSystem    String    @map("trigger_system")
-  triggerDisplay   String    @map("trigger_display")
-  jurisdiction     String    @db.Char(2)
-  status           EcrStatus @default(GENERATED)
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  patientId      String    @map("patient_id") @db.Uuid
+  encounterId    String    @map("encounter_id") @db.Uuid
+  triggerCode    String    @map("trigger_code")
+  triggerSystem  String    @map("trigger_system")
+  triggerDisplay String    @map("trigger_display")
+  jurisdiction   String    @db.Char(2)
+  status         EcrStatus @default(GENERATED)
   /// eICR as a FHIR Bundle (eCR IG). Contains PHI by design: stored under RLS, sent only to the PHA route.
-  eicr             Json
-  reportability    Json?
-  submittedAt      DateTime? @map("submitted_at") @db.Timestamptz(3)
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  eicr           Json
+  reportability  Json?
+  submittedAt    DateTime? @map("submitted_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([organizationId, patientId])
   @@map("ecr_reports")
@@ -778,15 +810,54 @@ model EcrReport {
 /// State license held by a clinician (global identity, not tenant data). Compacts (IMLC, PSYPACT)
 /// are recorded per state where the compact privilege is active.
 model ProviderLicense {
-  id         String    @id @default(uuid()) @db.Uuid
-  userId     String    @map("user_id") @db.Uuid
-  state      String    @db.Char(2)
-  number     String
-  kind       String    @default("STATE") // STATE | IMLC | PSYPACT
-  expiresAt  DateTime  @map("expires_at") @db.Date
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  state     String    @db.Char(2)
+  number    String
+  kind      String    @default("STATE") // STATE | IMLC | PSYPACT
+  expiresAt DateTime  @map("expires_at") @db.Date
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
 
   @@index([userId, state])
   @@map("provider_licenses")
+}
+
+model PatientAllergy {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  patientId      String   @map("patient_id") @db.Uuid
+  substance      String
+  reaction       String?
+  severity       String   @default("moderate") @db.VarChar(16)
+  status         String   @default("active") @db.VarChar(16)
+  recordedById   String?  @map("recorded_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [organizationId, patientId], references: [organizationId, id])
+
+  @@index([organizationId, patientId])
+  @@map("patient_allergies")
+}
+
+model PatientMedication {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  patientId      String    @map("patient_id") @db.Uuid
+  name           String
+  dose           String?
+  route          String?
+  frequency      String?
+  status         String    @default("active") @db.VarChar(16)
+  startedOn      DateTime? @map("started_on") @db.Date
+  prescribedById String?   @map("prescribed_by_id") @db.Uuid
+  encounterId    String?   @map("encounter_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [organizationId, patientId], references: [organizationId, id])
+
+  @@index([organizationId, patientId])
+  @@map("patient_medications")
 }

@@ -6,11 +6,26 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
 } from "@nestjs/common";
 import { z } from "zod";
-import { anyRoleHasPermission, DataCategory, Permission, telehealthBilling } from "@caregrid/shared";
+import {
+  anyRoleHasPermission,
+  DataCategory,
+  emptySections,
+  missingForSignature,
+  NoteSectionsSchema,
+  Permission,
+  renderSoap,
+  telehealthBilling,
+  VISIT_TYPES,
+  VITAL_SIGNS,
+  vitalLines,
+  type NoteSections,
+  type VitalKey,
+} from "@caregrid/shared";
 import { Audited, RequireFeature, RequirePermissions } from "../common/decorators.js";
 import { AccessDeniedError } from "../common/errors.js";
 import { RequestContextStore } from "../common/request-context.js";
@@ -21,7 +36,7 @@ import { FeatureFlagService } from "../features/feature-flag.service.js";
 import { TelehealthService } from "../telehealth/telehealth.service.js";
 import { ScribeService, type SoapDraft } from "../ai/scribe.service.js";
 import { EcrService } from "../ecr/ecr.service.js";
-import type { Prisma } from "../generated/prisma/client.js";
+import { Prisma } from "../generated/prisma/client.js";
 import { contentHash, editedPercent } from "./note-metrics.js";
 
 const StartBody = z.union([
@@ -30,13 +45,23 @@ const StartBody = z.union([
     patientId: z.uuid(),
     mode: z.enum(["IN_PERSON", "VIDEO", "AUDIO_ONLY"]),
     facilityId: z.uuid().optional(),
+    visitType: z.enum(VISIT_TYPES.map((v) => v.key) as [string, ...string[]]).optional(),
   }),
 ]);
-const NoteBody = z.object({
+const SoapBody = z.object({
   subjective: z.string().max(20000),
   objective: z.string().max(20000),
   assessment: z.string().max(20000),
   plan: z.string().max(20000),
+});
+/** Structured note (CC, HPI, ROS, history, exam, A&P). The S/O/A/P text is rendered from it. */
+const SectionsBody = z.object({ sections: NoteSectionsSchema, template: z.string().max(40).optional() });
+const NoteBody = z.union([SectionsBody, SoapBody]);
+const VitalsBody = z
+  .object(Object.fromEntries(VITAL_SIGNS.map((v) => [v.key, z.number().min(v.min).max(v.max).optional()])))
+  .refine((b) => Object.values(b).some((v) => v !== undefined), "Enter at least one vital sign");
+const EncounterPatchBody = z.object({
+  visitType: z.enum(VISIT_TYPES.map((v) => v.key) as [string, ...string[]]).optional(),
 });
 const SignBody = z.object({ attestation: z.literal(true) });
 const AddendumBody = z.object({ text: z.string().trim().min(1).max(10000) });
@@ -100,12 +125,20 @@ export class EncountersController {
           facilityId: a.facilityId,
           appointmentId: a.id,
           existing: a.encounter?.id ?? null,
+          visitType: undefined as string | undefined,
         };
       }
       const facilityId = body.facilityId ?? tenant.facilityId ?? tenant.affiliatedFacilityIds[0];
       if (!facilityId)
         throw new BadRequestException({ code: "FACILITY_REQUIRED", message: "Choose a facility" });
-      return { patientId: body.patientId, mode: body.mode, facilityId, appointmentId: null, existing: null };
+      return {
+        patientId: body.patientId,
+        mode: body.mode,
+        facilityId,
+        appointmentId: null,
+        existing: null,
+        visitType: body.visitType,
+      };
     });
     if (plan.existing) return { id: plan.existing, existing: true };
     if (!tenant.affiliatedFacilityIds.includes(plan.facilityId))
@@ -138,6 +171,7 @@ export class EncountersController {
           providerUserId: userId,
           appointmentId: plan.appointmentId,
           mode: plan.mode,
+          visitType: plan.visitType ?? (plan.mode === "IN_PERSON" ? "FOLLOW_UP" : "TELEHEALTH"),
         },
         select: { id: true, mode: true },
       });
@@ -158,6 +192,7 @@ export class EncountersController {
           encounterId: enc.id,
           patientId: plan.patientId,
           authorUserId: userId,
+          sections: emptySections() as unknown as Prisma.InputJsonValue,
         },
       });
       if (plan.appointmentId)
@@ -217,6 +252,25 @@ export class EncountersController {
               sex: true,
               state: true,
               labels: true,
+              preferredName: true,
+              preferredLanguage: true,
+              phone: true,
+              insurancePayer: true,
+              pharmacy: true,
+              allergies: { orderBy: { createdAt: "asc" } },
+              medications: { orderBy: { createdAt: "asc" } },
+              conditions: {
+                where: { deletedAt: null },
+                orderBy: { createdAt: "desc" },
+                select: {
+                  id: true,
+                  icd10: true,
+                  display: true,
+                  clinicalStatus: true,
+                  encounterId: true,
+                  createdAt: true,
+                },
+              },
             },
           },
           notes: { include: { addenda: { orderBy: { createdAt: "asc" } } } },
@@ -272,6 +326,20 @@ export class EncountersController {
     );
   }
 
+  /** Latest value of each vital sign recorded during this visit, formatted for the note. */
+  private async vitals(tx: Tx, encounterId: string) {
+    const obs = await tx.observation.findMany({
+      where: { encounterId, loinc: { in: VITAL_SIGNS.map((v) => v.loinc) } },
+      orderBy: { effectiveAt: "asc" },
+    });
+    const latest: Partial<Record<VitalKey, number>> = {};
+    for (const o of obs) {
+      const v = VITAL_SIGNS.find((x) => x.loinc === o.loinc);
+      if (v && o.valueNumber !== null) latest[v.key] = o.valueNumber;
+    }
+    return vitalLines(latest);
+  }
+
   @Put(":id/note")
   @RequirePermissions(Permission.PATIENT_CLINICAL_WRITE)
   @Audited({ action: "UPDATE", resourceType: "Note" })
@@ -291,11 +359,74 @@ export class EncountersController {
         });
       if (note.authorUserId !== userId)
         throw new AccessDeniedError("NOT_AUTHOR", "Only the author can edit this draft");
+      const data =
+        "sections" in body
+          ? {
+              sections: body.sections as unknown as Prisma.InputJsonValue,
+              template: body.template ?? note.template,
+              ...renderSoap(body.sections, await this.vitals(tx, id)),
+            }
+          : // Free-text S/O/A/P editing: the note leaves structured mode.
+            { ...body, sections: Prisma.DbNull };
       return tx.note.update({
         where: { id: note.id },
-        data: body,
-        select: { id: true, status: true, updatedAt: true },
+        data,
+        select: {
+          id: true,
+          status: true,
+          updatedAt: true,
+          subjective: true,
+          objective: true,
+          assessment: true,
+          plan: true,
+        },
       });
+    });
+  }
+
+  @Patch(":id")
+  @RequirePermissions(Permission.PATIENT_CLINICAL_WRITE)
+  @Audited({ action: "UPDATE", resourceType: "Encounter" })
+  async patch(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(EncounterPatchBody)) body: z.infer<typeof EncounterPatchBody>,
+  ) {
+    await this.load(id, "write");
+    return this.db.tenant((tx: Tx) =>
+      tx.encounter.update({ where: { id }, data: body, select: { id: true, visitType: true } }),
+    );
+  }
+
+  /** Rooming: record a set of vital signs at once (FHIR vital-signs Observations with LOINC codes). */
+  @Post(":id/vitals")
+  @RequirePermissions(Permission.PATIENT_CLINICAL_WRITE)
+  @Audited({ action: "CREATE", resourceType: "Observation" })
+  async recordVitals(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(VitalsBody)) body: z.infer<typeof VitalsBody>,
+  ) {
+    const ctx = RequestContextStore.require();
+    const enc = await this.load(id, "write");
+    const at = new Date();
+    return this.db.tenant(async (tx: Tx) => {
+      const rows = VITAL_SIGNS.filter((v) => body[v.key] !== undefined).map((v) => ({
+        organizationId: ctx.tenant!.organizationId!,
+        patientId: enc.patientId,
+        encounterId: id,
+        loinc: v.loinc,
+        display: v.label,
+        valueNumber: body[v.key] as number,
+        unit: v.unit,
+        effectiveAt: at,
+        recordedById: ctx.principal!.userId,
+      }));
+      await tx.observation.createMany({ data: rows });
+      await tx.encounter.updateMany({
+        where: { id, roomedAt: null },
+        data: { roomedAt: at, roomedById: ctx.principal!.userId },
+      });
+      ctx.audit.metadata.vitals = rows.map((r) => r.loinc);
+      return { recorded: rows.length, vitals: await this.vitals(tx, id) };
     });
   }
 
@@ -361,22 +492,49 @@ export class EncountersController {
       if (note.authorUserId !== userId)
         throw new AccessDeniedError("NOT_AUTHOR", "Only the author can edit this draft");
       const fill = (cur: string, next: string) => (cur.trim() ? cur : next);
-      const updated = await tx.note.update({
-        where: { id: note.id },
-        data: {
+      let data: Prisma.NoteUpdateInput;
+      if (note.sections) {
+        // Structured note: fill only empty sections; the clinician reviews every one before signing.
+        const cur = NoteSectionsSchema.parse(note.sections);
+        const next: NoteSections = {
+          ...cur,
+          cc: fill(
+            cur.cc,
+            body.chiefComplaint ??
+              input.enc.appointment?.reason ??
+              (draft.subjective.split(/(?<=[.!?])\s/)[0] ?? "").slice(0, 300),
+          ),
+          hpi: { ...cur.hpi, narrative: fill(cur.hpi.narrative, draft.subjective) },
+          examNotes: fill(cur.examNotes, draft.objective),
+          assessment: fill(cur.assessment, draft.assessment),
+          plan: { ...cur.plan, narrative: fill(cur.plan.narrative, draft.plan) },
+        };
+        data = {
+          aiDraft: draft as unknown as Prisma.InputJsonValue,
+          aiModel: model,
+          sections: next as unknown as Prisma.InputJsonValue,
+          ...renderSoap(next, await this.vitals(tx, id)),
+        };
+      } else {
+        data = {
           aiDraft: draft as unknown as Prisma.InputJsonValue,
           aiModel: model,
           subjective: fill(note.subjective, draft.subjective),
           objective: fill(note.objective, draft.objective),
           assessment: fill(note.assessment, draft.assessment),
           plan: fill(note.plan, draft.plan),
-        },
+        };
+      }
+      const updated = await tx.note.update({
+        where: { id: note.id },
+        data,
         select: {
           id: true,
           subjective: true,
           objective: true,
           assessment: true,
           plan: true,
+          sections: true,
           aiModel: true,
           status: true,
         },
@@ -401,12 +559,24 @@ export class EncountersController {
         throw new ConflictException({ code: "NOTE_SIGNED", message: "Already signed" });
       if (note.authorUserId !== userId)
         throw new AccessDeniedError("NOT_AUTHOR", "Only the author can sign this note");
-      if (![note.subjective, note.assessment, note.plan].every((s) => s.trim().length > 0))
+      // Structured notes are re-rendered at signing so the signed text includes the latest vitals.
+      const sections = note.sections ? NoteSectionsSchema.parse(note.sections) : null;
+      const usesSections = sections !== null && JSON.stringify(sections) !== JSON.stringify(emptySections());
+      const final = usesSections ? { ...note, ...renderSoap(sections, await this.vitals(tx, id)) } : note;
+      const missing = usesSections
+        ? missingForSignature(sections)
+        : [
+            ...(final.subjective.trim() ? [] : ["Subjective"]),
+            ...(final.assessment.trim() ? [] : ["Assessment"]),
+            ...(final.plan.trim() ? [] : ["Plan"]),
+          ];
+      if (missing.length > 0)
         throw new BadRequestException({
           code: "NOTE_INCOMPLETE",
-          message: "Subjective, assessment and plan are required to sign",
+          message: `Complete before signing: ${missing.join(", ")}`,
+          missing,
         });
-      const pct = note.aiDraft ? editedPercent(note.aiDraft as unknown as SoapDraft, note) : null;
+      const pct = note.aiDraft ? editedPercent(note.aiDraft as unknown as SoapDraft, final) : null;
       if (pct !== null) {
         ctx.audit.flags.add("AI_GENERATED");
         ctx.audit.metadata.aiEditedPercent = pct;
@@ -418,7 +588,11 @@ export class EncountersController {
           status: "SIGNED",
           signedAt: new Date(),
           signedById: userId,
-          contentHash: contentHash(note),
+          subjective: final.subjective,
+          objective: final.objective,
+          assessment: final.assessment,
+          plan: final.plan,
+          contentHash: contentHash(final),
           editedPercent: pct,
         },
         select: { id: true, status: true, signedAt: true, contentHash: true, editedPercent: true },

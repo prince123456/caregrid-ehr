@@ -5,6 +5,7 @@ import pg from "pg";
 import { inject } from "vitest";
 import { FieldCipher, generateTotp, LocalKeyManagementService } from "@caregrid/shared";
 import { seedRelease1 } from "../../prisma/release1-seed.js";
+import { seedClinicalWorkflow } from "../../prisma/clinical-seed.js";
 import { seedFoundation } from "../../prisma/foundation-seed.js";
 import { createApp } from "../../src/bootstrap.js";
 import { loadConfig, type AppConfig } from "../../src/config/config.js";
@@ -42,7 +43,10 @@ export async function seed(opts: { release1?: boolean } = {}): Promise<void> {
   const db = ownerClient();
   try {
     await seedFoundation(db, cipher(), TEST_SCRYPT);
-    if (opts.release1) await seedRelease1(db);
+    if (opts.release1) {
+      await seedRelease1(db);
+      await seedClinicalWorkflow(db);
+    }
   } finally {
     await db.$disconnect();
   }

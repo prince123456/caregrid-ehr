@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Shell, useShell, ErrorNote, Modal } from "@/components/Shell";
-import { api, has } from "@/lib/api";
+import { Shell, useShell, ErrorNote } from "@/components/Shell";
+import { api, fmtDate, fmtDateTime, has } from "@/lib/api";
 import { errMsg } from "@/lib/hooks";
 
 interface Hit {
@@ -11,92 +11,45 @@ interface Hit {
   restricted: boolean;
   displayName: string;
   birthDate?: string;
-  sex?: string;
-  state?: string;
+  sex?: string | null;
+  state?: string | null;
+  phone?: string | null;
+  lastVisitAt?: string | null;
+  nextAppointmentAt?: string | null;
   labels: string[];
 }
+type Filter = "all" | "today" | "recent";
+const FILTERS: Array<[Filter, string]> = [
+  ["today", "Today's patients"],
+  ["recent", "Seen in last 30 days"],
+  ["all", "All patients"],
+];
 
-function Register({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
-  const [f, setF] = useState({ givenName: "", familyName: "", birthDate: "", sex: "unknown", state: "" });
-  const [error, setError] = useState<string | null>(null);
+function age(dob: string) {
+  const d = new Date(`${dob}T00:00:00`);
+  const n = new Date();
   return (
-    <Modal title="Register patient" onClose={onClose}>
-      <ErrorNote error={error} />
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            const r = await api<{ id: string }>("POST", "/patients", { ...f, state: f.state || undefined });
-            onDone(r.id);
-          } catch (err) {
-            setError(errMsg(err));
-          }
-        }}
-      >
-        <div className="grid two" style={{ gap: 10 }}>
-          <div className="field">
-            <label>First name</label>
-            <input value={f.givenName} onChange={(e) => setF({ ...f, givenName: e.target.value })} required />
-          </div>
-          <div className="field">
-            <label>Last name</label>
-            <input
-              value={f.familyName}
-              onChange={(e) => setF({ ...f, familyName: e.target.value })}
-              required
-            />
-          </div>
-          <div className="field">
-            <label>Date of birth</label>
-            <input
-              type="date"
-              value={f.birthDate}
-              onChange={(e) => setF({ ...f, birthDate: e.target.value })}
-              required
-            />
-          </div>
-          <div className="field">
-            <label>Sex</label>
-            <select value={f.sex} onChange={(e) => setF({ ...f, sex: e.target.value })}>
-              <option value="female">Female</option>
-              <option value="male">Male</option>
-              <option value="other">Other</option>
-              <option value="unknown">Unknown</option>
-            </select>
-          </div>
-          <div className="field">
-            <label>State of residence</label>
-            <input
-              maxLength={2}
-              placeholder="CO"
-              value={f.state}
-              onChange={(e) => setF({ ...f, state: e.target.value.toUpperCase() })}
-            />
-          </div>
-        </div>
-        <p className="small muted">Demo: use made-up details only.</p>
-        <button className="btn primary">Register</button>
-      </form>
-    </Modal>
+    n.getFullYear() - d.getFullYear() - (n < new Date(n.getFullYear(), d.getMonth(), d.getDate()) ? 1 : 0)
   );
 }
+const SEX: Record<string, string> = { female: "F", male: "M", other: "O", unknown: "U" };
 
 function Patients() {
   const { roles } = useShell();
   const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [reg, setReg] = useState(false);
-  async function search(query = q) {
+  async function search(query = q, f = filter) {
     try {
-      setHits(await api<Hit[]>("POST", "/patients/search", { query }));
+      setHits(await api<Hit[]>("POST", "/patients/search", { query, filter: f }));
       setError(null);
     } catch (e) {
       setError(errMsg(e));
     }
   }
   useEffect(() => {
-    void search("");
+    void search("", "all");
   }, []);
   return (
     <>
@@ -104,43 +57,83 @@ function Patients() {
         <div>
           <h1>Patients</h1>
           <p className="muted">
-            Searches are sent in the request body and audited; names never appear in URLs.
+            Search by name, MRN or phone. Searches are audited and never put names in the URL.
           </p>
         </div>
         {has(roles, "FRONT_DESK", "PHYSICIAN", "NURSE_PRACTITIONER", "PHYSICIAN_ASSISTANT") && (
-          <button className="btn primary" onClick={() => setReg(true)}>
-            Register patient
-          </button>
+          <a className="btn primary" href="/app/register/">
+            + Register new patient
+          </a>
         )}
       </div>
-      <form
-        className="row"
-        style={{ marginBottom: 12 }}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void search();
-        }}
-      >
-        <input
-          placeholder="Last name, first name or MRN"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          style={{ maxWidth: 360 }}
-        />
-        <button className="btn">Search</button>
-      </form>
+      <div className="row between" style={{ marginBottom: 12, flexWrap: "wrap", gap: 10 }}>
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void search();
+          }}
+        >
+          <input
+            placeholder="Last name, first name, MRN or phone"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            style={{ width: 320 }}
+            aria-label="Search patients"
+          />
+          <button className="btn">Search</button>
+          {q && (
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => {
+                setQ("");
+                void search("");
+              }}
+            >
+              Clear
+            </button>
+          )}
+        </form>
+        <div className="filters" role="tablist">
+          {FILTERS.map(([k, label]) => (
+            <button
+              key={k}
+              className={filter === k ? "on" : ""}
+              onClick={() => {
+                setFilter(k);
+                void search(q, k);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
       <ErrorNote error={error} />
       <div className="card flush">
-        {hits && hits.length === 0 && <div className="empty">No patients found.</div>}
+        {!hits && <div className="empty">Loading…</div>}
+        {hits && hits.length === 0 && (
+          <div className="empty">
+            No patients found.{" "}
+            {q && (
+              <a href="/app/register/" className="btn sm" style={{ marginLeft: 8 }}>
+                Register a new patient
+              </a>
+            )}
+          </div>
+        )}
         {hits && hits.length > 0 && (
           <table>
             <thead>
               <tr>
-                <th>Name</th>
+                <th>Patient</th>
                 <th>MRN</th>
-                <th>Date of birth</th>
+                <th>DOB (age)</th>
                 <th>Sex</th>
-                <th>State</th>
+                <th>Phone</th>
+                <th>Last visit</th>
+                <th>Next appointment</th>
                 <th>Flags</th>
               </tr>
             </thead>
@@ -155,9 +148,17 @@ function Patients() {
                     <b>{h.displayName}</b>
                   </td>
                   <td className="mono">{h.mrn}</td>
-                  <td>{h.birthDate ?? "—"}</td>
-                  <td>{h.sex ?? "—"}</td>
-                  <td>{h.state ?? "—"}</td>
+                  <td>{h.birthDate ? `${fmtDate(`${h.birthDate}T12:00:00`)} (${age(h.birthDate)})` : "—"}</td>
+                  <td>{h.sex ? (SEX[h.sex] ?? h.sex) : "—"}</td>
+                  <td>{h.phone ?? "—"}</td>
+                  <td>{h.lastVisitAt ? fmtDate(h.lastVisitAt) : <span className="muted">—</span>}</td>
+                  <td>
+                    {h.nextAppointmentAt ? (
+                      fmtDateTime(h.nextAppointmentAt)
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
+                  </td>
                   <td>
                     {h.labels.map((l) => (
                       <span key={l} className="badge warn" style={{ marginRight: 4 }}>
@@ -171,11 +172,10 @@ function Patients() {
           </table>
         )}
       </div>
-      {reg && (
-        <Register
-          onClose={() => setReg(false)}
-          onDone={(id) => (window.location.href = `/app/patient/?id=${id}`)}
-        />
+      {hits && hits.length === 50 && (
+        <p className="small muted" style={{ marginTop: 8 }}>
+          Showing the first 50 matches. Narrow the search to see more.
+        </p>
       )}
     </>
   );
