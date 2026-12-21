@@ -4,19 +4,21 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { inject } from "vitest";
 import { FieldCipher, generateTotp, LocalKeyManagementService } from "@caregrid/shared";
+import { seedRelease1 } from "../../prisma/release1-seed.js";
+import { seedClinicalWorkflow } from "../../prisma/clinical-seed.js";
 import { seedFoundation } from "../../prisma/foundation-seed.js";
 import { createApp } from "../../src/bootstrap.js";
 import { loadConfig, type AppConfig } from "../../src/config/config.js";
 import { PrismaClient } from "../../src/generated/prisma/client.js";
 
 export const TEST_SCRYPT = { N: 2 ** 10, r: 8, p: 1 };
-const kmsKey = randomBytes(32).toString("base64");
-const blindKey = randomBytes(32).toString("base64");
+const kmsKey = inject("kmsKey");
+const blindKey = inject("blindKey");
 
 export function testConfig(overrides: Record<string, string> = {}): AppConfig {
   return loadConfig({
     NODE_ENV: "test",
-    LOG_LEVEL: "silent",
+    LOG_LEVEL: process.env.LOG_LEVEL ?? "silent",
     DATABASE_URL: inject("appUrl"),
     SESSION_SIGNING_KEY: randomBytes(48).toString("base64"),
     LOCAL_KMS_MASTER_KEYS: `test:${kmsKey}`,
@@ -37,10 +39,14 @@ export function ownerClient(): PrismaClient {
   return new PrismaClient({ adapter: new PrismaPg({ connectionString: inject("ownerUrl") }) });
 }
 
-export async function seed(): Promise<void> {
+export async function seed(opts: { release1?: boolean } = {}): Promise<void> {
   const db = ownerClient();
   try {
     await seedFoundation(db, cipher(), TEST_SCRYPT);
+    if (opts.release1) {
+      await seedRelease1(db);
+      await seedClinicalWorkflow(db);
+    }
   } finally {
     await db.$disconnect();
   }

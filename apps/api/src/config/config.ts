@@ -34,13 +34,42 @@ const schema = z
       .number()
       .int()
       .default(2 ** 17),
-    TRUST_PROXY: z.coerce.boolean().default(false),
+    TRUST_PROXY: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((v) => v === "true"),
+    /** Public demo: banner, demo-account helper. Only for synthetic data, never with real patients. */
+    DEMO_MODE: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((v) => v === "true"),
+    /** Directory with the built web app (static export). Served at / when set. */
+    WEB_DIST_DIR: z.string().optional(),
+    /** Base URL patients use for visit links, e.g. https://caregrid.example.com */
+    PUBLIC_BASE_URL: z.string().url().optional(),
+    /** WebRTC relay. STUN is public; TURN needs a shared secret (coturn use-auth-secret) or static creds. */
+    STUN_URLS: z.string().default("stun:stun.l.google.com:19302"),
+    TURN_URLS: z.string().optional(),
+    TURN_SHARED_SECRET: z.string().optional(),
+    TURN_USERNAME: z.string().optional(),
+    TURN_CREDENTIAL: z.string().optional(),
+    TELEHEALTH_LINK_HOURS: z.coerce.number().int().min(1).max(72).default(24),
+    /** AI scribe: "mock" (local heuristic, no PHI leaves) or "anthropic" (requires a BAA before real PHI). */
+    AI_SCRIBE_PROVIDER: z.enum(["mock", "anthropic"]).default("mock"),
+    ANTHROPIC_API_KEY: z.string().optional(),
+    AI_SCRIBE_MODEL: z.string().default("claude-opus-5-5"),
   })
   .superRefine((c, ctx) => {
     if (c.AUTH_MODE !== "local" && (!c.OIDC_ISSUER || !c.OIDC_AUDIENCE)) {
       ctx.addIssue({
         code: "custom",
         message: "OIDC_ISSUER and OIDC_AUDIENCE are required when AUTH_MODE uses OIDC",
+      });
+    }
+    if (c.AI_SCRIBE_PROVIDER === "anthropic" && !c.ANTHROPIC_API_KEY) {
+      ctx.addIssue({
+        code: "custom",
+        message: "ANTHROPIC_API_KEY is required when AI_SCRIBE_PROVIDER=anthropic",
       });
     }
     if (c.NODE_ENV === "production" && c.PASSWORD_SCRYPT_N < 2 ** 15) {
@@ -62,6 +91,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     ...c,
     oidcMfaAcrValues: csv(c.OIDC_MFA_ACR_VALUES),
     oidcMfaAmrValues: csv(c.OIDC_MFA_AMR_VALUES),
+    stunUrls: csv(c.STUN_URLS),
+    turnUrls: c.TURN_URLS ? csv(c.TURN_URLS) : [],
   };
 }
 

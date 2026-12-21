@@ -85,6 +85,15 @@ pnpm test                         # all packages, with coverage
 TEST_PG_ADMIN_URL=postgresql://postgres:<pw>@localhost:5432/postgres pnpm --filter @caregrid/api test
 ```
 
+## Release 1 (staff web app + telehealth)
+
+See [docs/release-1.md](docs/release-1.md) for features, the one-click Render demo deploy and demo logins.
+
+```bash
+pnpm --filter @caregrid/web build   # static export to apps/web/out
+WEB_DIST_DIR=apps/web/out DEMO_MODE=true pnpm --filter @caregrid/api start
+```
+
 ## Documents
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): request pipeline, tenancy, data model, diagrams

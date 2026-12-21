@@ -29,7 +29,7 @@ export default defineConfig({
         plugins,
         test: {
           name: "integration",
-          env: { LOG_LEVEL: "silent" },
+          env: { LOG_LEVEL: process.env.TEST_LOG_LEVEL ?? "silent" },
           include: ["test/integration/**/*.test.ts"],
           globalSetup: ["test/support/global-setup.ts"],
           testTimeout: 60_000,

@@ -3,6 +3,8 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { createLogger, FieldCipher, LocalKeyManagementService } from "@caregrid/shared";
 import { PrismaClient } from "../src/generated/prisma/client.js";
 import { DEMO_PASSWORD, DEMO_TOTP_SECRET, seedFoundation, USERS } from "./foundation-seed.js";
+import { seedRelease1 } from "./release1-seed.js";
+import { seedClinicalWorkflow } from "./clinical-seed.js";
 
 const log = createLogger({ name: "seed" });
 
@@ -16,6 +18,8 @@ async function main() {
   );
   try {
     await seedFoundation(db, cipher);
+    await seedRelease1(db);
+    await seedClinicalWorkflow(db);
   } finally {
     await db.$disconnect();
   }

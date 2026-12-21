@@ -17,18 +17,27 @@
     "totp": "tsx scripts/totp.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "@caregrid/feature-flags": "workspace:*",
+    "@caregrid/fhir": "workspace:*",
     "@caregrid/shared": "workspace:*",
     "@nestjs/common": "^12.7.3",
     "@nestjs/core": "^12.7.3",
     "@nestjs/platform-express": "^12.7.3",
+    "@nestjs/platform-socket.io": "^12.7.4",
+    "@nestjs/websockets": "^12.7.4",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "dotenv": "^17.2.3",
+    "express": "^5.3.0",
     "helmet": "^8.1.0",
     "jose": "^6.3.1",
     "pg": "^8.16.3",
+    "prisma": "^7.10.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
+    "socket.io": "^4.8.4",
+    "tsx": "^4.20.6",
     "zod": "^4.1.12"
   },
   "devDependencies": {
@@ -40,9 +49,8 @@
     "@types/pg": "^8.15.5",
     "@types/supertest": "^6.0.3",
     "@vitest/coverage-v8": "^4.0.0",
-    "prisma": "^7.10.1",
+    "socket.io-client": "^4.8.4",
     "supertest": "^7.1.4",
-    "tsx": "^4.20.6",
     "unplugin-swc": "^1.5.8",
     "vitest": "^4.0.0"
   }

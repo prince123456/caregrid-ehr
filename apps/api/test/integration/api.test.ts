@@ -486,10 +486,10 @@ describe("Super Admin", () => {
   it("manages organizations at platform scope", async () => {
     const t = await loginAs("superAdmin");
     const r = await http().get(`${API}/admin/organizations`).set(ctx(t)).expect(200);
-    expect(r.body.map((o: { name: string }) => o.name)).toEqual([
-      "Lakeside Community Health",
-      "Summit Health System",
-    ]);
+    // Other test files may onboard more organizations into the shared test database.
+    expect(r.body.map((o: { name: string }) => o.name)).toEqual(
+      expect.arrayContaining(["Lakeside Community Health", "Summit Health System"]),
+    );
   });
 
   it("cannot see PHI by default, even inside an organization", async () => {

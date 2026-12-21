@@ -15,16 +15,22 @@ concurrency:
 jobs:
   lint-typecheck:
     runs-on: ubuntu-latest
+    env:
+      # Read by prisma.config.ts during `prisma generate`; no database is contacted.
+      MIGRATION_DATABASE_URL: postgresql://build:build@localhost:5432/build
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @caregrid/shared build
+      - run: pnpm --filter @caregrid/shared --filter @caregrid/feature-flags --filter @caregrid/fhir build
+      - run: pnpm --filter @caregrid/api db:generate
       - run: pnpm lint
       - run: pnpm exec prettier --check .
       - run: pnpm typecheck
+      - name: Build web app (static export)
+        run: pnpm --filter @caregrid/web build
 
   test:
     runs-on: ubuntu-latest
@@ -38,13 +44,14 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
     env:
       TEST_PG_ADMIN_URL: postgresql://postgres:ci_pg_pw@localhost:5432/postgres
+      MIGRATION_DATABASE_URL: postgresql://build:build@localhost:5432/build
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @caregrid/shared build
+      - run: pnpm --filter @caregrid/shared --filter @caregrid/feature-flags --filter @caregrid/fhir build
       - run: pnpm --filter @caregrid/api db:generate
       # Unit tests (>= 80% coverage on domain logic) + integration tests incl. RLS cross-tenant proofs.
       - run: pnpm test
@@ -70,7 +77,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Filesystem & IaC scan
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scanners: vuln,misconfig,secret
@@ -92,6 +99,7 @@ jobs:
         with:
           target: http://localhost:3000/health/live
           fail_action: true
+          rules_file_name: .zap/rules.tsv
           allow_issue_writing: false
       - if: always()
         run: docker compose logs --no-color > compose.log && docker compose down -v

@@ -26,3 +26,7 @@ export interface AuditSpec {
 }
 /** Overrides the audit action/resource derived from the HTTP method and controller. */
 export const Audited = (spec: AuditSpec) => SetMetadata(AUDIT_KEY, spec);
+
+export const FEATURE_KEY = "caregrid:feature";
+/** The route belongs to a feature; the FeatureFlagGuard rejects it with 403 FEATURE_DISABLED when off. */
+export const RequireFeature = (...keys: string[]) => SetMetadata(FEATURE_KEY, keys);
