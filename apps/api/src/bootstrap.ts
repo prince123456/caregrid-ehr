@@ -34,7 +34,9 @@ export async function createApp(config: AppConfig): Promise<INestApplication> {
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", "data:", "blob:"],
         mediaSrc: ["'self'", "blob:"],
-        connectSrc: ["'self'", "wss:", "ws:"],
+        // 'self' also covers same-origin ws:/wss: (CSP Level 3), so no scheme wildcards.
+        connectSrc: ["'self'"],
+        formAction: ["'self'"],
         frameAncestors: ["'none'"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
@@ -42,8 +44,8 @@ export async function createApp(config: AppConfig): Promise<INestApplication> {
     },
     hsts,
     referrerPolicy: { policy: "no-referrer" },
-    // Camera and microphone for telehealth, same origin only.
-    crossOriginEmbedderPolicy: false,
+    // Every subresource is same-origin, so cross-origin isolation costs nothing here.
+    crossOriginEmbedderPolicy: { policy: "require-corp" },
   });
   const isApi = (path: string) =>
     path.startsWith("/api/") || path.startsWith("/health/") || path.startsWith("/rt");
