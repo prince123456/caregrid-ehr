@@ -13,6 +13,7 @@ RUN pnpm install --frozen-lockfile
 COPY packages packages
 COPY apps/api apps/api
 COPY apps/web apps/web
+COPY infra/docker/start.sh infra/docker/start.sh
 ENV NEXT_TELEMETRY_DISABLED=1
 # `prisma generate` loads prisma.config.ts, which reads this variable. No database is contacted at
 # build time; the real URL is provided at runtime.
