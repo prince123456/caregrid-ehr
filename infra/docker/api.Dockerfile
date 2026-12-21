@@ -14,6 +14,9 @@ COPY packages packages
 COPY apps/api apps/api
 COPY apps/web apps/web
 ENV NEXT_TELEMETRY_DISABLED=1
+# `prisma generate` loads prisma.config.ts, which reads this variable. No database is contacted at
+# build time; the real URL is provided at runtime.
+ENV MIGRATION_DATABASE_URL=postgresql://build:build@localhost:5432/build
 RUN pnpm --filter @caregrid/shared build \
  && pnpm --filter @caregrid/feature-flags build \
  && pnpm --filter @caregrid/fhir build \

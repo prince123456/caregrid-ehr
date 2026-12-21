@@ -15,6 +15,9 @@ concurrency:
 jobs:
   lint-typecheck:
     runs-on: ubuntu-latest
+    env:
+      # Read by prisma.config.ts during `prisma generate`; no database is contacted.
+      MIGRATION_DATABASE_URL: postgresql://build:build@localhost:5432/build
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -41,6 +44,7 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
     env:
       TEST_PG_ADMIN_URL: postgresql://postgres:ci_pg_pw@localhost:5432/postgres
+      MIGRATION_DATABASE_URL: postgresql://build:build@localhost:5432/build
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
