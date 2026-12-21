@@ -166,6 +166,8 @@ export interface VitalLine {
 
 const line = (label: string, value: string | undefined) =>
   value && value.trim() ? `${label}: ${value.trim()}` : "";
+/** Trim and drop trailing punctuation so list items join cleanly with "; ". */
+const clean = (t: string) => t.trim().replace(/[.;\s]+$/, "");
 const join = (parts: string[], sep = "\n") => parts.filter((p) => p.trim()).join(sep);
 
 /** Deterministic rendering of the structured sections into S/O/A/P text. */
@@ -180,12 +182,12 @@ export function renderSoap(
   for (const sys of ROS_SYSTEMS) {
     const r = s.ros[sys.key];
     if (!r || r.status === "nr") continue;
-    if (r.status === "pos") rosPositive.push(`${sys.label}: ${r.note.trim() || "positive"}`);
-    else rosNegative.push(r.note.trim() ? `${sys.label}: ${r.note.trim()}` : `${sys.label}: ${sys.negative}`);
+    if (r.status === "pos") rosPositive.push(`${sys.label}: ${clean(r.note) || "positive"}`);
+    else rosNegative.push(`${sys.label}: ${clean(r.note) || clean(sys.negative)}`);
   }
   const ros = join([
-    rosPositive.length ? `Positive: ${rosPositive.join("; ")}` : "",
-    rosNegative.length ? `Negative: ${rosNegative.join("; ")}` : "",
+    rosPositive.length ? `Positive: ${rosPositive.join("; ")}.` : "",
+    rosNegative.length ? `Negative: ${rosNegative.join("; ")}.` : "",
   ]);
   const social = join(
     [

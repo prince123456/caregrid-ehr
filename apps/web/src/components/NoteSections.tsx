@@ -474,7 +474,7 @@ export function Assessment({
             </div>
           )}
           <form
-            className="row"
+            className="row inline-form"
             style={{ marginTop: 6 }}
             onSubmit={async (e) => {
               e.preventDefault();

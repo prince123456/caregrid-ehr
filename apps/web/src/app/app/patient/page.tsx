@@ -276,7 +276,7 @@ function Allergies({ chart, reload, canWrite }: { chart: Chart; reload: () => vo
       )}
       {canWrite && (
         <form
-          className="row"
+          className="row inline-form"
           style={{ marginTop: 8 }}
           onSubmit={async (e) => {
             e.preventDefault();
@@ -379,7 +379,7 @@ function Medications({ chart, reload, canWrite }: { chart: Chart; reload: () => 
       )}
       {canWrite && (
         <form
-          className="row"
+          className="row inline-form"
           style={{ marginTop: 8 }}
           onSubmit={async (e) => {
             e.preventDefault();

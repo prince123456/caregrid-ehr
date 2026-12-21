@@ -494,7 +494,7 @@ function MedsAllergies({
           )}
           {!ro && (
             <form
-              className="row"
+              className="row inline-form"
               onSubmit={(e) => {
                 e.preventDefault();
                 void call(() => api("POST", `/patients/${p.id}/allergies`, allergy)).then(() =>
@@ -570,7 +570,7 @@ function MedsAllergies({
           )}
           {!ro && (
             <form
-              className="row"
+              className="row inline-form"
               onSubmit={(e) => {
                 e.preventDefault();
                 void call(() => api("POST", `/patients/${p.id}/medications`, med)).then(() =>

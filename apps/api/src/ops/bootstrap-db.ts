@@ -24,14 +24,21 @@ async function main() {
   const client = new pg.Client({ connectionString: ownerUrl, ssl });
   await client.connect();
   try {
-    const exists = await client.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [ROLE]);
+    const exists = await client.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
+      "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1",
+      [ROLE],
+    );
     const quoted = password.replaceAll("'", "''");
     if (exists.rowCount === 0) {
       await client.query(
         `CREATE ROLE ${ROLE} LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '${quoted}'`,
       );
     } else {
-      await client.query(`ALTER ROLE ${ROLE} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${quoted}'`);
+      // Managed Postgres owners may change the password of a role they created, but not its
+      // SUPERUSER/BYPASSRLS attributes; those were set at creation, so verify instead of altering.
+      const r = exists.rows[0]!;
+      if (r.rolsuper || r.rolbypassrls) throw new Error(`${ROLE} must not be superuser or bypass RLS`);
+      await client.query(`ALTER ROLE ${ROLE} WITH LOGIN PASSWORD '${quoted}'`);
     }
     const db = url.pathname.slice(1);
     await client.query(`GRANT CONNECT ON DATABASE "${db.replaceAll('"', '""')}" TO ${ROLE}`);

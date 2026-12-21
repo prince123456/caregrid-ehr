@@ -125,8 +125,14 @@ function Summary() {
             <h3>Objective</h3>
             <p>{n.objective || "—"}</p>
             <h3>Assessment</h3>
-            {enc.conditions.length > 0 && (
-              <p>{enc.conditions.map((c, i) => `${i + 1}. ${c.display} (${c.icd10})`).join("\n")}</p>
+            {enc.conditions.some((c) => !n.assessment.includes(c.icd10)) && (
+              <p>
+                Diagnoses:{" "}
+                {enc.conditions
+                  .filter((c) => !n.assessment.includes(c.icd10))
+                  .map((c) => `${c.display} (${c.icd10})`)
+                  .join("; ")}
+              </p>
             )}
             <p>{n.assessment || "—"}</p>
             <h3>Plan</h3>

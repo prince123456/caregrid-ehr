@@ -288,7 +288,7 @@ function Register() {
             {!nka && (
               <div className="stack" style={{ marginTop: 8 }}>
                 {allergies.map((a, i) => (
-                  <div key={i} className="row">
+                  <div key={i} className="row inline-form">
                     <input
                       placeholder="Substance, e.g. Penicillin"
                       value={a.substance}
