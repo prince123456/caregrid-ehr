@@ -56,7 +56,10 @@ export async function createApp(config: AppConfig): Promise<INestApplication> {
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'", ...scriptHashes],
-        styleSrc: ["'self'", "'unsafe-inline'"],
+        // Stylesheets come only from the app. The server-rendered HTML carries a few style=""
+        // attributes (React layout props); attributes cannot load resources or run script.
+        styleSrc: ["'self'"],
+        styleSrcAttr: ["'unsafe-inline'"],
         imgSrc: ["'self'", "data:", "blob:"],
         mediaSrc: ["'self'", "blob:"],
         // Helmet's default font-src allows any https: origin; fonts are bundled, so same origin only.
