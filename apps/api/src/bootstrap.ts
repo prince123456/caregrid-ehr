@@ -34,6 +34,8 @@ export async function createApp(config: AppConfig): Promise<INestApplication> {
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", "data:", "blob:"],
         mediaSrc: ["'self'", "blob:"],
+        // Helmet's default font-src allows any https: origin; fonts are bundled, so same origin only.
+        fontSrc: ["'self'", "data:"],
         // 'self' also covers same-origin ws:/wss: (CSP Level 3), so no scheme wildcards.
         connectSrc: ["'self'"],
         formAction: ["'self'"],
