@@ -16,6 +16,9 @@ import { DatabaseModule } from "./database/database.module.js";
 import { HealthController } from "./health/health.controller.js";
 import { PatientsModule } from "./patients/patients.module.js";
 import { TenantGuard } from "./tenancy/tenant.guard.js";
+import { ClinicalModule } from "./clinical/clinical.module.js";
+import { FeatureFlagGuard } from "./features/feature-flag.guard.js";
+import { FeaturesModule } from "./features/features.module.js";
 
 @Module({})
 class ConfigModule {
@@ -34,7 +37,7 @@ class ConfigModule {
  *   RequestContextMiddleware  request id, PHI-in-URL rejection
  *   AuthGuard                 who is calling (session, MFA)
  *   TenantGuard               which organization/facility, which roles
- *   (FeatureFlagGuard)        Phase 2
+ *   FeatureFlagGuard          feature on for this user/role/facility/org (API enforces, not only UI)
  *   PermissionGuard           RBAC; ABAC is applied per patient by PatientAccessService
  *   AuditInterceptor          success audit, fail-closed
  *   AuditExceptionFilter      denial/failure audit, PHI-safe errors
@@ -54,11 +57,14 @@ export class AppModule implements NestModule {
         AuthModule,
         AccessModule,
         PatientsModule,
+        FeaturesModule,
+        ClinicalModule,
       ],
       controllers: [HealthController, OrganizationsController],
       providers: [
         { provide: APP_GUARD, useExisting: AuthGuard },
         { provide: APP_GUARD, useClass: TenantGuard },
+        { provide: APP_GUARD, useExisting: FeatureFlagGuard },
         { provide: APP_GUARD, useClass: PermissionGuard },
         { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
         { provide: APP_FILTER, useClass: AuditExceptionFilter },

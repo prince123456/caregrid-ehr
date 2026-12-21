@@ -9,8 +9,9 @@ import { randomBytes } from "node:crypto";
 import pg from "pg";
 import type { TestProject } from "vitest/node";
 
-const OWNER_PW = "owner_test_pw";
-const APP_PW = "app_test_pw";
+// Roles are cluster-wide. On a shared server, pass the existing roles' passwords; they are never changed.
+const OWNER_PW = process.env.TEST_DB_OWNER_PASSWORD ?? "owner_test_pw";
+const APP_PW = process.env.TEST_DB_APP_PASSWORD ?? "app_test_pw";
 
 export default async function setup(project: TestProject) {
   let adminUrl = process.env.TEST_PG_ADMIN_URL;
@@ -31,7 +32,6 @@ export default async function setup(project: TestProject) {
   ] as const) {
     const exists = await admin.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [role]);
     if (exists.rowCount === 0) await admin.query(`CREATE ROLE ${role} LOGIN PASSWORD '${pw}' ${extra}`);
-    else await admin.query(`ALTER ROLE ${role} PASSWORD '${pw}'`);
   }
   await admin.query(`CREATE DATABASE ${dbName} OWNER caregrid_owner`);
   await admin.end();
@@ -51,6 +51,10 @@ export default async function setup(project: TestProject) {
   project.provide("ownerUrl", ownerUrl);
   project.provide("appUrl", appUrl);
   project.provide("superUrl", superUrl.toString());
+  // One key set per run, shared by every test file: the seed is idempotent across files, so MFA
+  // secrets encrypted by the first file must decrypt in the others.
+  project.provide("kmsKey", randomBytes(32).toString("base64"));
+  project.provide("blindKey", randomBytes(32).toString("base64"));
 
   return async () => {
     const a = new pg.Client({ connectionString: adminUrl });
@@ -66,5 +70,7 @@ declare module "vitest" {
     ownerUrl: string;
     appUrl: string;
     superUrl: string;
+    kmsKey: string;
+    blindKey: string;
   }
 }

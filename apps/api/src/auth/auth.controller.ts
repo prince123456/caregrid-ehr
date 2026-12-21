@@ -158,7 +158,12 @@ export class AuthController {
       });
       const assignments = await tx.roleAssignment.findMany({
         where: { userId: principal.userId, revokedAt: null },
-        select: { role: true, facilityId: true, organization: { select: { id: true, name: true } } },
+        select: {
+          role: true,
+          facilityId: true,
+          facility: { select: { name: true } },
+          organization: { select: { id: true, name: true } },
+        },
       });
       const facilityIds = [
         ...new Set(assignments.map((a) => a.facilityId).filter((f): f is string => f !== null)),
@@ -168,7 +173,7 @@ export class AuthController {
         {
           organizationId: string;
           organizationName: string;
-          roles: Array<{ role: string; facilityId: string | null }>;
+          roles: Array<{ role: string; facilityId: string | null; facilityName: string | null }>;
         }
       >();
       for (const a of assignments) {
@@ -177,7 +182,7 @@ export class AuthController {
           organizationName: a.organization.name,
           roles: [],
         };
-        entry.roles.push({ role: a.role, facilityId: a.facilityId });
+        entry.roles.push({ role: a.role, facilityId: a.facilityId, facilityName: a.facility?.name ?? null });
         contexts.set(a.organization.id, entry);
       }
       return { user, mfaVerified: principal.mfaVerified, contexts: [...contexts.values()], facilityIds };

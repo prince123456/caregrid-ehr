@@ -32,7 +32,11 @@ describe("LocalKeyManagementService", () => {
     expect(() => new LocalKeyManagementService({ k1: randomBytes(16) }, "k1")).toThrow(/32 bytes/);
     expect(() => new LocalKeyManagementService({ k1 }, "nope")).toThrow(/not configured/);
     expect(() => LocalKeyManagementService.fromEnv("")).toThrow(/No master keys/);
-    expect(() => LocalKeyManagementService.fromEnv("garbage")).toThrow(/Invalid/);
+    expect(() => LocalKeyManagementService.fromEnv("garbage")).toThrow(/32 bytes/);
+    expect(() => LocalKeyManagementService.fromEnv(":abc")).toThrow(/Invalid/);
+    expect(LocalKeyManagementService.fromEnv(Buffer.alloc(32, 7).toString("base64"))).toBeInstanceOf(
+      LocalKeyManagementService,
+    );
   });
 
   it("fails on unknown key ids and tampering", async () => {

@@ -293,6 +293,9 @@ model Patient {
   givenName      String             @map("given_name")
   familyName     String             @map("family_name")
   birthDate      DateTime           @map("birth_date") @db.Date
+  sex            String?            @db.VarChar(16)
+  preferredLanguage String          @default("en") @map("preferred_language") @db.VarChar(8)
+  state          String?            @db.Char(2)
   labels         SensitivityLabel[] @default([])
   createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -301,6 +304,10 @@ model Patient {
   organization       Organization       @relation(fields: [organizationId], references: [id])
   careRelationships  CareRelationship[]
   breakGlassEvents   BreakGlassEvent[]
+  appointments       Appointment[]
+  encounters         Encounter[]
+  conditions         Condition[]
+  observations       Observation[]
 
   @@unique([organizationId, mrn])
   @@unique([organizationId, id])
@@ -459,4 +466,327 @@ model AuditEvent {
   @@index([organizationId, patientId, occurredAt])
   @@index([organizationId, userId, occurredAt])
   @@map("audit_events")
+}
+
+// ───────────────────────────── Release 1: scheduling, encounters, notes, telehealth ─────────────────────────────
+
+enum AppointmentStatus {
+  BOOKED
+  ARRIVED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum VisitMode {
+  IN_PERSON
+  VIDEO
+  AUDIO_ONLY
+}
+
+model Appointment {
+  id              String            @id @default(uuid()) @db.Uuid
+  organizationId  String            @map("organization_id") @db.Uuid
+  facilityId      String            @map("facility_id") @db.Uuid
+  patientId       String            @map("patient_id") @db.Uuid
+  providerUserId  String            @map("provider_user_id") @db.Uuid
+  startsAt        DateTime          @map("starts_at") @db.Timestamptz(3)
+  endsAt          DateTime          @map("ends_at") @db.Timestamptz(3)
+  mode            VisitMode
+  status          AppointmentStatus @default(BOOKED)
+  reason          String?
+  createdById     String?           @map("created_by_id") @db.Uuid
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  patient   Patient    @relation(fields: [organizationId, patientId], references: [organizationId, id])
+  encounter Encounter?
+
+  @@index([organizationId, providerUserId, startsAt])
+  @@index([organizationId, facilityId, startsAt])
+  @@map("appointments")
+}
+
+enum EncounterStatus {
+  OPEN
+  READY_TO_BILL
+  CLOSED
+}
+
+model Encounter {
+  id               String          @id @default(uuid()) @db.Uuid
+  organizationId   String          @map("organization_id") @db.Uuid
+  facilityId       String          @map("facility_id") @db.Uuid
+  patientId        String          @map("patient_id") @db.Uuid
+  providerUserId   String          @map("provider_user_id") @db.Uuid
+  appointmentId    String?         @unique @map("appointment_id") @db.Uuid
+  mode             VisitMode
+  status           EncounterStatus @default(OPEN)
+  startedAt        DateTime        @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt          DateTime?       @map("ended_at") @db.Timestamptz(3)
+  /// Place of service: 02/10 for telehealth, facility POS otherwise.
+  placeOfService   String?         @map("place_of_service") @db.VarChar(2)
+  /// Billing modifier: 95 (video) or 93 (audio-only).
+  telehealthModifier String?       @map("telehealth_modifier") @db.VarChar(2)
+  patientLocationState String?     @map("patient_location_state") @db.Char(2)
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt        DateTime?       @map("deleted_at") @db.Timestamptz(3)
+
+  patient      Patient            @relation(fields: [organizationId, patientId], references: [organizationId, id])
+  appointment  Appointment?       @relation(fields: [appointmentId], references: [id])
+  notes        Note[]
+  session      TelehealthSession?
+  conditions   Condition[]
+  observations Observation[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, patientId, startedAt])
+  @@map("encounters")
+}
+
+enum NoteStatus {
+  DRAFT
+  SIGNED
+}
+
+/// SOAP note. Never edited after signing: corrections are addenda.
+model Note {
+  id              String     @id @default(uuid()) @db.Uuid
+  organizationId  String     @map("organization_id") @db.Uuid
+  encounterId     String     @map("encounter_id") @db.Uuid
+  patientId       String     @map("patient_id") @db.Uuid
+  authorUserId    String     @map("author_user_id") @db.Uuid
+  status          NoteStatus @default(DRAFT)
+  subjective      String     @default("")
+  objective       String     @default("")
+  assessment      String     @default("")
+  plan            String     @default("")
+  labels          SensitivityLabel[] @default([])
+  /// AI provenance: the draft as generated, so "% edited by provider" can be measured.
+  aiDraft         Json?      @map("ai_draft")
+  aiModel         String?    @map("ai_model")
+  editedPercent   Int?       @map("edited_percent")
+  signedAt        DateTime?  @map("signed_at") @db.Timestamptz(3)
+  signedById      String?    @map("signed_by_id") @db.Uuid
+  contentHash     String?    @map("content_hash") @db.Char(64)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt       DateTime?  @map("deleted_at") @db.Timestamptz(3)
+
+  encounter Encounter      @relation(fields: [organizationId, encounterId], references: [organizationId, id])
+  addenda   NoteAddendum[]
+
+  @@unique([organizationId, id])
+  @@index([organizationId, patientId])
+  @@map("notes")
+}
+
+model NoteAddendum {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  noteId         String   @map("note_id") @db.Uuid
+  authorUserId   String   @map("author_user_id") @db.Uuid
+  text           String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  note Note @relation(fields: [organizationId, noteId], references: [organizationId, id])
+
+  @@map("note_addenda")
+}
+
+model Condition {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  patientId      String    @map("patient_id") @db.Uuid
+  encounterId    String?   @map("encounter_id") @db.Uuid
+  icd10          String    @db.VarChar(10)
+  snomed         String?   @db.VarChar(20)
+  display        String
+  clinicalStatus String    @default("active") @map("clinical_status")
+  onsetDate      DateTime? @map("onset_date") @db.Date
+  recordedById   String?   @map("recorded_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  patient   Patient    @relation(fields: [organizationId, patientId], references: [organizationId, id])
+  encounter Encounter? @relation(fields: [organizationId, encounterId], references: [organizationId, id])
+
+  @@index([organizationId, patientId])
+  @@map("conditions")
+}
+
+model Observation {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  patientId      String    @map("patient_id") @db.Uuid
+  encounterId    String?   @map("encounter_id") @db.Uuid
+  category       String    @default("vital-signs")
+  loinc          String    @db.VarChar(16)
+  display        String
+  valueNumber    Float?    @map("value_number")
+  valueText      String?   @map("value_text")
+  unit           String?
+  effectiveAt    DateTime  @default(now()) @map("effective_at") @db.Timestamptz(3)
+  recordedById   String?   @map("recorded_by_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient   Patient    @relation(fields: [organizationId, patientId], references: [organizationId, id])
+  encounter Encounter? @relation(fields: [organizationId, encounterId], references: [organizationId, id])
+
+  @@index([organizationId, patientId, effectiveAt])
+  @@map("observations")
+}
+
+enum TelehealthStatus {
+  WAITING
+  LIVE
+  ENDED
+}
+
+model TelehealthSession {
+  id                 String           @id @default(uuid()) @db.Uuid
+  organizationId     String           @map("organization_id") @db.Uuid
+  encounterId        String           @unique @map("encounter_id") @db.Uuid
+  /// Opaque token in the patient's join link. Hash only; carries no PHI.
+  joinTokenHash      String           @unique @map("join_token_hash")
+  joinTokenExpiresAt DateTime         @map("join_token_expires_at") @db.Timestamptz(3)
+  status             TelehealthStatus @default(WAITING)
+  patientVerifiedAt  DateTime?        @map("patient_verified_at") @db.Timestamptz(3)
+  consentAt          DateTime?        @map("consent_at") @db.Timestamptz(3)
+  transcriptionConsentAt DateTime?    @map("transcription_consent_at") @db.Timestamptz(3)
+  admittedAt         DateTime?        @map("admitted_at") @db.Timestamptz(3)
+  endedAt            DateTime?        @map("ended_at") @db.Timestamptz(3)
+  audioOnly          Boolean          @default(false) @map("audio_only")
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  encounter  Encounter              @relation(fields: [encounterId], references: [id])
+  messages   ChatMessage[]
+  transcript TranscriptSegment[]
+
+  @@map("telehealth_sessions")
+}
+
+model ChatMessage {
+  id             String   @id @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  sessionId      String   @map("session_id") @db.Uuid
+  senderRole     String   @map("sender_role")
+  senderUserId   String?  @map("sender_user_id") @db.Uuid
+  body           String
+  sentAt         DateTime @default(now()) @map("sent_at") @db.Timestamptz(3)
+
+  session TelehealthSession @relation(fields: [sessionId], references: [id])
+
+  @@index([sessionId, sentAt])
+  @@map("chat_messages")
+}
+
+model TranscriptSegment {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  sessionId      String   @map("session_id") @db.Uuid
+  speaker        String
+  text           String
+  startMs        Int      @map("start_ms")
+  endMs          Int      @map("end_ms")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  session TelehealthSession @relation(fields: [sessionId], references: [id])
+
+  @@index([sessionId, startMs])
+  @@map("transcript_segments")
+}
+
+// ───────────────────────────── Feature flags (Super Admin) ─────────────────────────────
+
+enum FlagScope {
+  PLATFORM
+  ORGANIZATION
+  FACILITY
+  ROLE
+  USER
+}
+
+model FeatureFlag {
+  key         String   @id
+  description String
+  parentKey   String?  @map("parent_key")
+  defaultOn   Boolean  @default(false) @map("default_on")
+  killed      Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  overrides FeatureFlagOverride[]
+
+  @@map("feature_flags")
+}
+
+model FeatureFlagOverride {
+  id        String    @id @default(uuid()) @db.Uuid
+  flagKey   String    @map("flag_key")
+  scope     FlagScope
+  /// org id, facility id, role name or user id depending on scope (null for PLATFORM)
+  scopeId   String?   @map("scope_id")
+  /// Organization the override belongs to, for RLS (null for platform/role overrides set by Super Admin).
+  organizationId String? @map("organization_id") @db.Uuid
+  enabled   Boolean
+  reason    String
+  changedById String  @map("changed_by_id") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  flag FeatureFlag @relation(fields: [flagKey], references: [key])
+
+  @@index([flagKey, scope, scopeId])
+  @@map("feature_flag_overrides")
+}
+
+// ───────────────────────────── Electronic case reporting ─────────────────────────────
+
+enum EcrStatus {
+  GENERATED
+  SUBMITTED
+  REPORTABLE
+  NOT_REPORTABLE
+  FAILED
+}
+
+model EcrReport {
+  id               String    @id @default(uuid()) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  patientId        String    @map("patient_id") @db.Uuid
+  encounterId      String    @map("encounter_id") @db.Uuid
+  triggerCode      String    @map("trigger_code")
+  triggerSystem    String    @map("trigger_system")
+  triggerDisplay   String    @map("trigger_display")
+  jurisdiction     String    @db.Char(2)
+  status           EcrStatus @default(GENERATED)
+  /// eICR as a FHIR Bundle (eCR IG). Contains PHI by design: stored under RLS, sent only to the PHA route.
+  eicr             Json
+  reportability    Json?
+  submittedAt      DateTime? @map("submitted_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, patientId])
+  @@map("ecr_reports")
+}
+
+// ───────────────────────────── Provider licensure (telehealth state check) ─────────────────────────────
+
+/// State license held by a clinician (global identity, not tenant data). Compacts (IMLC, PSYPACT)
+/// are recorded per state where the compact privilege is active.
+model ProviderLicense {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  state      String    @db.Char(2)
+  number     String
+  kind       String    @default("STATE") // STATE | IMLC | PSYPACT
+  expiresAt  DateTime  @map("expires_at") @db.Date
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  @@index([userId, state])
+  @@map("provider_licenses")
 }

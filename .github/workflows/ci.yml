@@ -21,10 +21,13 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @caregrid/shared build
+      - run: pnpm --filter @caregrid/shared --filter @caregrid/feature-flags --filter @caregrid/fhir build
+      - run: pnpm --filter @caregrid/api db:generate
       - run: pnpm lint
       - run: pnpm exec prettier --check .
       - run: pnpm typecheck
+      - name: Build web app (static export)
+        run: pnpm --filter @caregrid/web build
 
   test:
     runs-on: ubuntu-latest
@@ -44,7 +47,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @caregrid/shared build
+      - run: pnpm --filter @caregrid/shared --filter @caregrid/feature-flags --filter @caregrid/fhir build
       - run: pnpm --filter @caregrid/api db:generate
       # Unit tests (>= 80% coverage on domain logic) + integration tests incl. RLS cross-tenant proofs.
       - run: pnpm test

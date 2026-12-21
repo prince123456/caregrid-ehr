@@ -82,6 +82,12 @@ export const Permission = {
   // Care relationships & emergency access
   CARE_TEAM_MANAGE: "care_team:manage",
   BREAK_GLASS: "break_glass:invoke",
+  // Scheduling and telehealth
+  SCHEDULE_READ: "schedule:read",
+  SCHEDULE_MANAGE: "schedule:manage",
+  TELEHEALTH_HOST: "telehealth:host",
+  NOTE_SIGN: "note:sign",
+  ECR_READ: "ecr:read",
   // Compliance
   AUDIT_READ: "audit:read",
   AUDIT_VERIFY: "audit:verify",
@@ -95,6 +101,8 @@ const P = Permission;
 
 const CLINICAL_BASE: Permission[] = [
   P.FACILITY_READ,
+  P.SCHEDULE_READ,
+  P.SCHEDULE_MANAGE,
   P.PATIENT_DEMOGRAPHICS_READ,
   P.PATIENT_INSURANCE_READ,
   P.PATIENT_CLINICAL_READ,
@@ -123,6 +131,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, ReadonlySet<Permission>>> =
   ]),
   ORG_ADMIN: new Set([
     P.ORG_READ,
+    P.SCHEDULE_READ,
     P.ORG_MANAGE,
     P.FACILITY_MANAGE,
     P.FACILITY_READ,
@@ -138,13 +147,37 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, ReadonlySet<Permission>>> =
     P.CARE_TEAM_MANAGE,
     P.SELF_SESSIONS_MANAGE,
   ]),
-  PHYSICIAN: new Set([...CLINICAL_BASE, P.PATIENT_DEMOGRAPHICS_WRITE, P.BREAK_GLASS, P.CARE_TEAM_MANAGE]),
-  NURSE_PRACTITIONER: new Set([...CLINICAL_BASE, P.PATIENT_DEMOGRAPHICS_WRITE, P.BREAK_GLASS]),
-  PHYSICIAN_ASSISTANT: new Set([...CLINICAL_BASE, P.PATIENT_DEMOGRAPHICS_WRITE, P.BREAK_GLASS]),
+  PHYSICIAN: new Set([
+    ...CLINICAL_BASE,
+    P.TELEHEALTH_HOST,
+    P.NOTE_SIGN,
+    P.ECR_READ,
+    P.PATIENT_DEMOGRAPHICS_WRITE,
+    P.BREAK_GLASS,
+    P.CARE_TEAM_MANAGE,
+  ]),
+  NURSE_PRACTITIONER: new Set([
+    ...CLINICAL_BASE,
+    P.TELEHEALTH_HOST,
+    P.NOTE_SIGN,
+    P.ECR_READ,
+    P.PATIENT_DEMOGRAPHICS_WRITE,
+    P.BREAK_GLASS,
+  ]),
+  PHYSICIAN_ASSISTANT: new Set([
+    ...CLINICAL_BASE,
+    P.TELEHEALTH_HOST,
+    P.NOTE_SIGN,
+    P.ECR_READ,
+    P.PATIENT_DEMOGRAPHICS_WRITE,
+    P.BREAK_GLASS,
+  ]),
   REGISTERED_NURSE: new Set([...CLINICAL_BASE, P.BREAK_GLASS]),
   MEDICAL_ASSISTANT: new Set([...CLINICAL_BASE]),
   BEHAVIORAL_HEALTH_CLINICIAN: new Set([
     ...CLINICAL_BASE,
+    P.TELEHEALTH_HOST,
+    P.NOTE_SIGN,
     P.PATIENT_PSYCHOTHERAPY_READ,
     P.PATIENT_PSYCHOTHERAPY_WRITE,
     P.BREAK_GLASS,
@@ -164,13 +197,21 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, ReadonlySet<Permission>>> =
   // Minimum necessary: front desk sees demographics and insurance, never clinical notes.
   FRONT_DESK: new Set([
     P.FACILITY_READ,
+    P.SCHEDULE_READ,
+    P.SCHEDULE_MANAGE,
     P.PATIENT_DEMOGRAPHICS_READ,
     P.PATIENT_DEMOGRAPHICS_WRITE,
     P.PATIENT_INSURANCE_READ,
     P.PATIENT_INSURANCE_WRITE,
     P.SELF_SESSIONS_MANAGE,
   ]),
-  SCHEDULER: new Set([P.FACILITY_READ, P.PATIENT_DEMOGRAPHICS_READ, P.SELF_SESSIONS_MANAGE]),
+  SCHEDULER: new Set([
+    P.FACILITY_READ,
+    P.SCHEDULE_READ,
+    P.SCHEDULE_MANAGE,
+    P.PATIENT_DEMOGRAPHICS_READ,
+    P.SELF_SESSIONS_MANAGE,
+  ]),
   // Billing sees codes and diagnoses (billing category), not psychotherapy notes or full clinical notes.
   BILLING_SPECIALIST: new Set([
     P.FACILITY_READ,
@@ -190,6 +231,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, ReadonlySet<Permission>>> =
   ]),
   COMPLIANCE_OFFICER: new Set([
     P.ORG_READ,
+    P.ECR_READ,
     P.FACILITY_READ,
     P.AUDIT_READ,
     P.AUDIT_VERIFY,

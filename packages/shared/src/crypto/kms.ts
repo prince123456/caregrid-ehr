@@ -37,7 +37,9 @@ export class LocalKeyManagementService implements KeyManagementService {
       .filter(Boolean)
       .map((pair) => {
         const idx = pair.indexOf(":");
-        if (idx <= 0) throw new Error("Invalid master key spec; expected id:base64");
+        // A bare base64 key (no id) is accepted as key "k1", for platforms that generate secrets.
+        if (idx === -1) return ["k1", Buffer.from(pair, "base64")] as const;
+        if (idx === 0) throw new Error("Invalid master key spec; expected id:base64");
         return [pair.slice(0, idx), Buffer.from(pair.slice(idx + 1), "base64")] as const;
       });
     if (entries.length === 0) throw new Error("No master keys configured");
