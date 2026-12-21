@@ -2,7 +2,8 @@ import "reflect-metadata";
 import type { INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
 import helmet from "helmet";
@@ -10,6 +11,27 @@ import { RealtimeServer } from "./telehealth/realtime.server.js";
 import { AppModule } from "./app.module.js";
 import type { AppConfig } from "./config/config.js";
 import { RedactingNestLogger } from "./common/nest-logger.js";
+
+/**
+ * CSP hashes of the inline scripts in the static web export (Next.js inlines its bootstrap and
+ * RSC payload). Allowing exactly these lets script-src drop 'unsafe-inline'.
+ */
+export function inlineScriptHashes(dir: string): string[] {
+  const hashes = new Set<string>();
+  const walk = (d: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".html")) {
+        const html = readFileSync(p, "utf8");
+        for (const m of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g))
+          hashes.add(`'sha256-${createHash("sha256").update(m[1]!, "utf8").digest("base64")}'`);
+      }
+    }
+  };
+  walk(dir);
+  return [...hashes].sort();
+}
 
 export async function createApp(config: AppConfig): Promise<INestApplication> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config), {
@@ -25,12 +47,15 @@ export async function createApp(config: AppConfig): Promise<INestApplication> {
     hsts,
     referrerPolicy: { policy: "no-referrer" },
   });
-  // The web app: same origin only. Next.js static export inlines its bootstrap scripts.
+  // The web app: same origin only. Next.js static export inlines its bootstrap scripts; they
+  // are allowed by hash, so no 'unsafe-inline' for scripts.
+  const webDir = config.WEB_DIST_DIR && existsSync(config.WEB_DIST_DIR) ? config.WEB_DIST_DIR : null;
+  const scriptHashes = webDir ? inlineScriptHashes(webDir) : [];
   const webHelmet = helmet({
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'"],
+        scriptSrc: ["'self'", ...scriptHashes],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", "data:", "blob:"],
         mediaSrc: ["'self'", "blob:"],
