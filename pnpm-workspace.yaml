@@ -9,3 +9,5 @@ onlyBuiltDependencies:
 overrides:
   # GHSA-7589-6fvf-x4pw (ReDoS) via prisma > @prisma/config > effect
   effect@<3.22.1: ^3.22.1
+  # GHSA-f763-mv98-7rv9 (SQL injection under NO_BACKSLASH_ESCAPES) via prisma > mysql2; unused (Postgres only)
+  mysql2@<3.25.0: ^3.25.0
